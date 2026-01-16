@@ -1,0 +1,31 @@
+{
+    "mode": "random",
+    "comment_modes": "random | custom | corner_start | side_entry",
+    "width": 16,
+    "height": 16,
+    "cell_size_cm": 18,
+    "wall_thickness_cm": 1.2,
+    "start": {
+        "x": 0,
+        "y": 0,
+        "angle_degrees": 90
+    },
+    "exit": {
+        "x": 15,
+        "y": 15
+    },
+    "custom_walls": [
+        {
+            "comment": "Example wall format: each wall is a line segment"
+        },
+        {
+            "x1": 0,
+            "y1": 0,
+            "x2": 18,
+            "y2": 0,
+            "enabled": false
+        }
+    ],
+    "random_seed": 0,
+    "comment_seed": "0 = use current time, any other value = deterministic generation"
+}

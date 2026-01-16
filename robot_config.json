@@ -1,0 +1,51 @@
+{
+    "body": {
+        "mass": 350,
+        "width": 10,
+        "length": 12,
+        "color": [
+            200,
+            200,
+            210
+        ]
+    },
+    "wheels": {
+        "left": {
+            "x": 0,
+            "y": -4.5,
+            "radius": 4,
+            "pwm_pin": 5,
+            "dir_pin": 4,
+            "efficiency": 1
+        },
+        "right": {
+            "x": 0,
+            "y": 4.5,
+            "radius": 4,
+            "pwm_pin": 6,
+            "dir_pin": 7,
+            "efficiency": 1
+        }
+    },
+    "sensors": {
+        "front": {
+            "x": 5,
+            "y": 0,
+            "angle": 0,
+            "trig_pin": 9,
+            "echo_pin": 10
+        },
+        "right": {
+            "x": 3,
+            "y": 4,
+            "angle": 90,
+            "trig_pin": 11,
+            "echo_pin": 12
+        }
+    },
+    "caster": {
+        "x": -5,
+        "y": 0,
+        "friction": 0.15
+    }
+}
