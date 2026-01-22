@@ -5,9 +5,6 @@
 #include <math.h>
 #include <stdlib.h>
 
-// =============================================================================
-// API IMPLEMENTATION
-// =============================================================================
 void physics_init(RobotState *robot, float start_x, float start_y,
                   float start_angle) {
   robot->x = start_x;
@@ -19,7 +16,6 @@ void physics_init(RobotState *robot, float start_x, float start_y,
   robot->is_stalled = false;
   robot->is_colliding = false;
 
-  // Set default physical properties
   robot->mass_grams = ROBOT_MASS_GRAMS;
   robot->body_width_cm = ROBOT_BODY_WIDTH_CM;
   robot->body_length_cm = ROBOT_BODY_LENGTH_CM;
@@ -27,37 +23,66 @@ void physics_init(RobotState *robot, float start_x, float start_y,
 
 void physics_step(RobotState *robot, Maze *maze, BatteryState *battery,
                   float dt) {
-  // Get motor PWM values from virtual pins
-  VirtualPin *left_pwm_pin = hal_get_pin(robot->left_motor.pwm_pin);
-  VirtualPin *left_dir_pin = hal_get_pin(robot->left_motor.dir_pin);
-  VirtualPin *right_pwm_pin = hal_get_pin(robot->right_motor.pwm_pin);
-  VirtualPin *right_dir_pin = hal_get_pin(robot->right_motor.dir_pin);
+  int left_pwm = 0, left_dir_val = 1;
+  int right_pwm = 0, right_dir_val = 1;
 
-  int left_pwm = left_pwm_pin ? left_pwm_pin->analog_value : 0;
-  int left_dir = left_dir_pin ? left_dir_pin->digital_value : HIGH;
-  int right_pwm = right_pwm_pin ? right_pwm_pin->analog_value : 0;
-  int right_dir = right_dir_pin ? right_dir_pin->digital_value : HIGH;
+  // Left Motor
+  VirtualPin *l_pwm_pin = hal_get_pin(robot->left_motor.pwm_pin);
+  if (robot->left_motor.driver_type == DRIVER_L298N) {
+    VirtualPin *l_in1 = hal_get_pin(robot->left_motor.in1_pin);
+    VirtualPin *l_in2 = hal_get_pin(robot->left_motor.in2_pin);
+    int in1 = l_in1 ? l_in1->digital_value : 0;
+    int in2 = l_in2 ? l_in2->digital_value : 0;
 
-  // Scale PWM by battery voltage
+    left_pwm = l_pwm_pin ? l_pwm_pin->analog_value : 0;
+    if (in1 == HIGH && in2 == LOW)
+      left_dir_val = HIGH; // Forward
+    else if (in1 == LOW && in2 == HIGH)
+      left_dir_val = LOW; // Backward
+    else
+      left_pwm = 0; // Stop or Brake
+  } else {
+    VirtualPin *l_dir_pin = hal_get_pin(robot->left_motor.dir_pin);
+    left_pwm = l_pwm_pin ? l_pwm_pin->analog_value : 0;
+    left_dir_val = l_dir_pin ? l_dir_pin->digital_value : HIGH;
+  }
+
+  // Right Motor
+  VirtualPin *r_pwm_pin = hal_get_pin(robot->right_motor.pwm_pin);
+  if (robot->right_motor.driver_type == DRIVER_L298N) {
+    VirtualPin *r_in1 = hal_get_pin(robot->right_motor.in1_pin);
+    VirtualPin *r_in2 = hal_get_pin(robot->right_motor.in2_pin);
+    int in1 = r_in1 ? r_in1->digital_value : 0;
+    int in2 = r_in2 ? r_in2->digital_value : 0;
+
+    right_pwm = r_pwm_pin ? r_pwm_pin->analog_value : 0;
+    if (in1 == HIGH && in2 == LOW)
+      right_dir_val = HIGH; // Forward
+    else if (in1 == LOW && in2 == HIGH)
+      right_dir_val = LOW; // Backward
+    else
+      right_pwm = 0; // Stop or Brake
+  } else {
+    VirtualPin *r_dir_pin = hal_get_pin(robot->right_motor.dir_pin);
+    right_pwm = r_pwm_pin ? r_pwm_pin->analog_value : 0;
+    right_dir_val = r_dir_pin ? r_dir_pin->digital_value : HIGH;
+  }
+
   int effective_max = battery_get_effective_pwm_max(battery);
   left_pwm = (left_pwm * effective_max) / 255;
   right_pwm = (right_pwm * effective_max) / 255;
 
-  // Update motors
   float voltage = battery_get_voltage(battery);
-  motor_update(&robot->left_motor, left_pwm, left_dir, voltage, dt);
-  motor_update(&robot->right_motor, right_pwm, right_dir, voltage, dt);
+  motor_update(&robot->left_motor, left_pwm, left_dir_val, voltage, dt);
+  motor_update(&robot->right_motor, right_pwm, right_dir_val, voltage, dt);
 
-  // Get wheel velocities
   float left_vel = motor_get_wheel_velocity(&robot->left_motor);
   float right_vel = motor_get_wheel_velocity(&robot->right_motor);
 
-  // Differential drive kinematics
   float new_vx, new_vy, new_omega;
   physics_differential_drive(robot, left_vel, right_vel, dt, &new_vx, &new_vy,
                              &new_omega);
 
-  // Apply caster wheel drag
   float speed = sqrtf(new_vx * new_vx + new_vy * new_vy);
   if (speed > 0.01f) {
     float drag_force = robot->caster_friction * speed;
@@ -67,7 +92,6 @@ void physics_step(RobotState *robot, Maze *maze, BatteryState *battery,
     new_vy += drag_y * dt;
   }
 
-  // Apply caster rotation resistance
   if (fabsf(new_omega) > 0.01f) {
     float resist = robot->caster_rotation_resistance;
     if (new_omega > 0) {
@@ -81,11 +105,9 @@ void physics_step(RobotState *robot, Maze *maze, BatteryState *battery,
     }
   }
 
-  // Store old position for collision
   float old_x = robot->x;
   float old_y = robot->y;
 
-  // Update velocity and position
   robot->vx = new_vx;
   robot->vy = new_vy;
   robot->angular_vel = new_omega;
@@ -94,17 +116,14 @@ void physics_step(RobotState *robot, Maze *maze, BatteryState *battery,
   robot->y += robot->vy * dt;
   robot->angle += robot->angular_vel * dt;
 
-  // Normalize angle to [0, 2*PI)
   while (robot->angle < 0)
     robot->angle += 2.0f * 3.14159265f;
   while (robot->angle >= 2.0f * 3.14159265f)
     robot->angle -= 2.0f * 3.14159265f;
 
-  // Check collision
   float robot_radius =
       fmaxf(robot->body_width_cm, robot->body_length_cm) / 2.0f;
   if (maze_check_collision(maze, robot->x, robot->y, robot_radius)) {
-    // Collision! Revert position
     robot->x = old_x;
     robot->y = old_y;
     robot->vx = 0;
@@ -114,10 +133,8 @@ void physics_step(RobotState *robot, Maze *maze, BatteryState *battery,
     robot->is_colliding = false;
   }
 
-  // Check if stalled
   robot->is_stalled = physics_check_stalled(robot);
 
-  // Update battery
   battery_step(battery, dt, left_pwm, right_pwm, robot->is_stalled);
 }
 
@@ -126,7 +143,6 @@ float physics_get_speed(RobotState *robot) {
 }
 
 bool physics_check_stalled(RobotState *robot) {
-  // Stalled if motors are active but velocity is near zero
   VirtualPin *left_pwm_pin = hal_get_pin(robot->left_motor.pwm_pin);
   VirtualPin *right_pwm_pin = hal_get_pin(robot->right_motor.pwm_pin);
 
@@ -141,13 +157,10 @@ bool physics_check_stalled(RobotState *robot) {
 }
 
 void physics_resolve_collision(RobotState *robot, Maze *maze) {
-  // Simple collision resolution: push robot out of wall
-  // This is called if standard revert doesn't work
 
   float robot_radius =
       fmaxf(robot->body_width_cm, robot->body_length_cm) / 2.0f;
 
-  // Try pushing in 8 directions
   float directions[8][2] = {{1, 0},
                             {-1, 0},
                             {0, 1},
@@ -172,16 +185,19 @@ void physics_resolve_collision(RobotState *robot, Maze *maze) {
 void physics_differential_drive(RobotState *robot, float left_vel,
                                 float right_vel, float dt, float *out_vx,
                                 float *out_vy, float *out_omega) {
-  // Differential drive kinematics
-  // v = (v_left + v_right) / 2
-  // omega = (v_right - v_left) / wheel_base
+  // Use distance between wheels (x_offset difference) as wheel base
+  // Right motor x is positive, Left is negative usually, or vice versa
+  // depending on config. Wheel base = |right.x - left.x|
+  float wheel_base =
+      fabsf(robot->right_motor.x_offset_cm - robot->left_motor.x_offset_cm);
 
-  float wheel_base = robot->body_width_cm; // Distance between wheels
+  // If offsets are 0 (e.g. primitive config), fallback to body width?
+  if (wheel_base < 0.1f)
+    wheel_base = robot->body_width_cm;
 
   float v = (left_vel + right_vel) / 2.0f;
   float omega = (right_vel - left_vel) / wheel_base;
 
-  // Convert robot-frame velocity to world frame
   *out_vx = v * cosf(robot->angle);
   *out_vy = v * sinf(robot->angle);
   *out_omega = omega;

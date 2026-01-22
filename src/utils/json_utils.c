@@ -5,9 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// =============================================================================
-// HELPER FUNCTIONS
-// =============================================================================
 static JsonNode *alloc_node(JsonType type) {
   JsonNode *node = calloc(1, sizeof(JsonNode));
   node->type = type;
@@ -22,9 +19,6 @@ static char *strdup_safe(const char *s) {
   return copy;
 }
 
-// =============================================================================
-// PARSING
-// =============================================================================
 typedef struct {
   const char *ptr;
 } ParserState;
@@ -42,7 +36,6 @@ static char *parse_string_raw(ParserState *p) {
     return NULL;
   p->ptr++;
 
-  // Calculate length (simplified, handles simple escapes)
   const char *start = p->ptr;
   while (*p->ptr && *p->ptr != '"') {
     if (*p->ptr == '\\' && *(p->ptr + 1))
@@ -53,7 +46,6 @@ static char *parse_string_raw(ParserState *p) {
   int len = p->ptr - start;
   char *str = malloc(len + 1);
 
-  // Copy and unescape
   const char *src = start;
   char *dst = str;
   while (src < p->ptr) {
@@ -93,7 +85,7 @@ static char *parse_string_raw(ParserState *p) {
 
 static JsonNode *parse_object(ParserState *p) {
   JsonNode *node = alloc_node(JSON_OBJECT);
-  p->ptr++; // Skip '{'
+  p->ptr++;
   skip_whitespace(p);
 
   if (*p->ptr == '}') {
@@ -139,7 +131,7 @@ static JsonNode *parse_object(ParserState *p) {
 
 static JsonNode *parse_array(ParserState *p) {
   JsonNode *node = alloc_node(JSON_ARRAY);
-  p->ptr++; // Skip '['
+  p->ptr++;
   skip_whitespace(p);
 
   if (*p->ptr == ']') {
@@ -183,7 +175,7 @@ static JsonNode *parse_value(ParserState *p) {
     node->string = parse_string_raw(p);
     return node;
   }
-  if (c == 't' || c == 'f') { // true/false
+  if (c == 't' || c == 'f') {
     JsonNode *node = alloc_node(JSON_BOOL);
     node->boolean = (c == 't');
     while (isalpha((unsigned char)*p->ptr))
@@ -195,7 +187,7 @@ static JsonNode *parse_value(ParserState *p) {
     node->number = strtod(p->ptr, (char **)&p->ptr);
     return node;
   }
-  if (c == 'n') { // null
+  if (c == 'n') {
     JsonNode *node = alloc_node(JSON_NULL);
     while (isalpha((unsigned char)*p->ptr))
       p->ptr++;
@@ -211,9 +203,6 @@ JsonNode *json_parse(const char *text) {
   return parse_value(&p);
 }
 
-// =============================================================================
-// DELETION
-// =============================================================================
 void json_delete(JsonNode *node) {
   if (!node)
     return;
@@ -242,9 +231,6 @@ void json_delete(JsonNode *node) {
   free(node);
 }
 
-// =============================================================================
-// ACCESSORS
-// =============================================================================
 JsonNode *json_get_member(JsonNode *node, const char *key) {
   if (!node || node->type != JSON_OBJECT || !key)
     return NULL;
@@ -274,12 +260,6 @@ bool json_get_bool(JsonNode *node, bool default_val) {
   return default_val;
 }
 
-// =============================================================================
-// MODIFIERS (Simplified)
-// =============================================================================
-// =============================================================================
-// MODIFIERS (Simplified)
-// =============================================================================
 JsonNode *json_create_object(void) { return alloc_node(JSON_OBJECT); }
 
 JsonNode *json_create_array(void) { return alloc_node(JSON_ARRAY); }
@@ -307,10 +287,6 @@ void json_object_set_value(JsonNode *obj, const char *key, JsonNode *val) {
     return;
 
   val->key = strdup_safe(key);
-
-  // Check if exists (simple check, overwrite not fully implemented in this
-  // simplified version, just append) Real implementation would replace. For our
-  // editor, we rebuild from scratch so appending is fine.
 
   if (obj->object.count == obj->object.capacity) {
     obj->object.capacity =
@@ -352,9 +328,6 @@ void json_array_append(JsonNode *arr, JsonNode *val) {
   arr->array.items[arr->array.count++] = val;
 }
 
-// =============================================================================
-// SERIALIZATION (Simplified)
-// =============================================================================
 static void string_append(char **buf, int *len, int *cap, const char *str) {
   int l = strlen(str);
   if (*len + l + 1 >= *cap) {
@@ -439,4 +412,24 @@ char *json_stringify(JsonNode *node, bool pretty) {
 void json_free_string(char *str) {
   if (str)
     free(str);
+}
+
+char *read_file(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f)
+    return NULL;
+
+  fseek(f, 0, SEEK_END);
+  long size = ftell(f);
+  fseek(f, 0, SEEK_SET);
+
+  char *buf = malloc(size + 1);
+  if (!buf) {
+    fclose(f);
+    return NULL;
+  }
+  fread(buf, 1, size, f);
+  buf[size] = 0;
+  fclose(f);
+  return buf;
 }

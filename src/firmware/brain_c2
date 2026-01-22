@@ -1,0 +1,83 @@
+#include "brain.h"
+
+// ---------- الإعدادات ----------
+#define SPEED 150
+#define FRONT_LIMIT 15   // المسافة الأمامية (سم)
+#define RIGHT_LIMIT 10   // المسافة الجانبية (سم)
+
+// ---------- دالة قياس المسافة ----------
+int getDistance(int trigPin, int echoPin) {
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+
+  unsigned long duration = pulseIn(echoPin, HIGH, 25000);
+  if (duration == 0) return 100; // لا يوجد صدى
+
+  int distance = duration * 0.034 / 2;
+  return distance;
+}
+
+// ---------- التحكم في المحركات ----------
+void moveForward() {
+  digitalWrite(LEFT_MOTOR_DIR, HIGH);
+  digitalWrite(RIGHT_MOTOR_DIR, HIGH);
+  analogWrite(LEFT_MOTOR_PWM, SPEED);
+  analogWrite(RIGHT_MOTOR_PWM, SPEED);
+}
+
+void turnLeft() {
+  digitalWrite(LEFT_MOTOR_DIR, LOW);
+  digitalWrite(RIGHT_MOTOR_DIR, HIGH);
+  analogWrite(LEFT_MOTOR_PWM, SPEED);
+  analogWrite(RIGHT_MOTOR_PWM, SPEED);
+//   delay(400);
+}
+
+void turnRight() {
+  digitalWrite(LEFT_MOTOR_DIR, HIGH);
+  digitalWrite(RIGHT_MOTOR_DIR, LOW);
+  analogWrite(LEFT_MOTOR_PWM, SPEED);
+  analogWrite(RIGHT_MOTOR_PWM, SPEED);
+//   delay(400);
+}
+
+void stopMotors() {
+  analogWrite(LEFT_MOTOR_PWM, 0);
+  analogWrite(RIGHT_MOTOR_PWM, 0);
+}
+
+// ---------- الإعداد ----------
+void setup(void) {
+  pinMode(LEFT_MOTOR_PWM, OUTPUT);
+  pinMode(LEFT_MOTOR_DIR, OUTPUT);
+  pinMode(RIGHT_MOTOR_PWM, OUTPUT);
+  pinMode(RIGHT_MOTOR_DIR, OUTPUT);
+
+  pinMode(FRONT_TRIG, OUTPUT);
+  pinMode(FRONT_ECHO, INPUT);
+  pinMode(RIGHT_TRIG, OUTPUT);
+  pinMode(RIGHT_ECHO, INPUT);
+}
+
+// ---------- الحلقة الرئيسية ----------
+void loop(void) {
+  int frontDist = getDistance(FRONT_TRIG, FRONT_ECHO);
+  int rightDist = getDistance(RIGHT_TRIG, RIGHT_ECHO);
+
+  // إذا كان اليمين مفتوح → انعطف يمين
+  if (rightDist > RIGHT_LIMIT) {
+    turnRight();
+  }
+  // إذا كان الأمام مفتوح → تحرّك للأمام
+  else if (frontDist > FRONT_LIMIT) {
+    moveForward();
+  }
+  // إذا كان الطريق مسدود → انعطف يسار
+  else {
+    turnLeft();
+  }
+}

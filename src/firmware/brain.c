@@ -1,16 +1,8 @@
-#include "brain.h"
-#include <math.h>
-#include <stdint.h>
-#include <stdlib.h>
-
-// =============================================================================
-// ARDUINO ROBOT LIBRARY SIMULATION
-// High-level abstractions for Motors and Sensors
-// =============================================================================
-
+#include "../hal/arduino_hal.h"
 typedef struct {
   int pwm_pin;
-  int dir_pin;
+  int in1_pin;
+  int in2_pin;
 } DCMotor;
 
 typedef struct {
@@ -18,33 +10,37 @@ typedef struct {
   int echo_pin;
 } Sonar;
 
-// Initialize a DC Motor
-void dcmotor_init(DCMotor *m, int pwm_pin, int dir_pin) {
+void dcmotor_init(DCMotor *m, int pwm_pin, int in1_pin, int in2_pin) {
   m->pwm_pin = pwm_pin;
-  m->dir_pin = dir_pin;
+  m->in1_pin = in1_pin;
+  m->in2_pin = in2_pin;
   pinMode(m->pwm_pin, OUTPUT);
-  pinMode(m->dir_pin, OUTPUT);
+  pinMode(m->in1_pin, OUTPUT);
+  pinMode(m->in2_pin, OUTPUT);
+  
+  // Ensure motors start stopped
+  digitalWrite(m->in1_pin, LOW);
+  digitalWrite(m->in2_pin, LOW);
+  analogWrite(m->pwm_pin, 0);
 }
 
-// Drive a DC Motor
 void dcmotor_drive(DCMotor *m, int speed) {
-  // Clamp speed to -255 to 255
-  if (speed > 255)
-    speed = 255;
-  if (speed < -255)
-    speed = -255;
-
-  // Direction logic
-  if (speed >= 0) {
-    digitalWrite(m->dir_pin, HIGH);
+  speed = constrain(speed, -255, 255);
+  if (speed > 0) {
+    digitalWrite(m->in1_pin, HIGH);
+    digitalWrite(m->in2_pin, LOW);
     analogWrite(m->pwm_pin, speed);
+  } else if (speed < 0) {
+    digitalWrite(m->in1_pin, LOW);
+    digitalWrite(m->in2_pin, HIGH);
+    analogWrite(m->pwm_pin, -speed);
   } else {
-    digitalWrite(m->dir_pin, LOW);
-    analogWrite(m->pwm_pin, -speed); // PWM must be positive
+    digitalWrite(m->in1_pin, LOW);
+    digitalWrite(m->in2_pin, LOW);
+    analogWrite(m->pwm_pin, 0);
   }
 }
 
-// Initialize Sonar
 void sonar_init(Sonar *s, int trig_pin, int echo_pin) {
   s->trig_pin = trig_pin;
   s->echo_pin = echo_pin;
@@ -52,114 +48,115 @@ void sonar_init(Sonar *s, int trig_pin, int echo_pin) {
   pinMode(s->echo_pin, INPUT);
 }
 
-// Read distance in cm
 int32_t sonar_read(Sonar *s) {
-  // Trigger pulse
   digitalWrite(s->trig_pin, LOW);
   delayMicroseconds(2);
   digitalWrite(s->trig_pin, HIGH);
   delayMicroseconds(10);
   digitalWrite(s->trig_pin, LOW);
-
-  // Read Echo
-  // pulseIn returns microseconds. (us / 58) = cm
-  // We use a timeout to avoid hanging (though simulation handles it)
-  uint32_t duration = pulseIn(s->echo_pin, HIGH);
-
-  if (duration == 0 || duration > 30000) {
-    return 400; // Max range / No wall
-  }
+  
+  uint32_t duration = pulseIn(s->echo_pin, HIGH, 30000);
   return (int32_t)(duration / 58);
 }
 
-// =============================================================================
-// USER CODE (ARDUINO SKETCH)
-// =============================================================================
+DCMotor left_motor, right_motor;
+Sonar front_sensor, right_sensor;
 
-// Robot Component Objects
-DCMotor left_motor;
-DCMotor right_motor;
-Sonar front_sensor;
-Sonar right_sensor;
-
-// Control Constants
-#define TARGET_DIST 6   // 6cm from right wall
-#define FRONT_THRESH 15 // Check front wall at 15cm
-#define WALL_THRESH 40  // Wall existing if < 40cm
+// Increased speeds to overcome motor friction
 #define BASE_SPD 150
-#define TURN_SPD 140
-#define KP 9.0
-#define KI 0.1
+#define TURN_SPD 180
+#define WALL_THRESH 7
 
-void setup(void) {
-  // Initialize Hardware (Pins per robot_config.json)
-  dcmotor_init(&left_motor, 5, 4);
-  dcmotor_init(&right_motor, 6, 7);
-
-  sonar_init(&front_sensor, 9, 10);
-  sonar_init(&right_sensor, 11, 12);
+void stopMotors() {
+  dcmotor_drive(&left_motor, 0);
+  dcmotor_drive(&right_motor, 0);
+  //Serial.println("Motors STOPPED");
 }
 
-void loop(void) {
-  // 1. Read Sensors
+void forward() {
+  dcmotor_drive(&left_motor, BASE_SPD);
+  dcmotor_drive(&right_motor, BASE_SPD);
+  //Serial.println("Motors: FORWARD");
+}
+
+void backward() {
+  dcmotor_drive(&left_motor, -BASE_SPD);
+  dcmotor_drive(&right_motor, -BASE_SPD);
+  //Serial.println("Motors: BACKWARD");
+}
+
+void turnLeft() {
+  dcmotor_drive(&left_motor, -TURN_SPD);
+  dcmotor_drive(&right_motor, TURN_SPD);
+  //Serial.println("Motors: TURN LEFT");
+}
+
+void turnRight() {
+  dcmotor_drive(&left_motor, TURN_SPD);
+  dcmotor_drive(&right_motor, -TURN_SPD);
+  //Serial.println("Motors: TURN RIGHT");
+}
+
+void setup() {
+  //Serial.begin(115200);
+  delay(100);
+  //Serial.println("Robot starting...");
+  
+  dcmotor_init(&left_motor, 11, 12, 13);
+  dcmotor_init(&right_motor, 10, 9, 8);
+  
+  sonar_init(&front_sensor, 7, 6); 
+  sonar_init(&right_sensor, 5, 4);
+  
+  //Serial.println("Initialization complete!");
+  //Serial.println("Testing motors in 2 seconds...");
+  delay(2000);
+  
+  //Serial.println("Starting main loop...");
+}
+
+void loop() {
   int32_t front_dist = sonar_read(&front_sensor);
   int32_t right_dist = sonar_read(&right_sensor);
-
-  // Static state for PI controller
-  static float integral = 0;
-
-  // 2. Obstacle Logic
-  if (front_dist < FRONT_THRESH) {
-    // Wall encountered in front
-    dcmotor_drive(&left_motor, 0);
-    dcmotor_drive(&right_motor, 0);
-    delay(50); // Stop briefly
-
-    if (right_dist > WALL_THRESH) {
-      // Right is empty -> Turn Right
-      dcmotor_drive(&left_motor, TURN_SPD);
-      dcmotor_drive(&right_motor, -TURN_SPD);
-      delay(380); // ~90 degree turn
-    } else {
-      // Right has wall -> Turn Left
-      dcmotor_drive(&left_motor, -TURN_SPD);
-      dcmotor_drive(&right_motor, TURN_SPD);
-      delay(380); // ~90 degree turn
+  
+  //Serial.print("Front: ");
+  //Serial.print(front_dist);
+  //Serial.print(" cm | Right: ");
+  //Serial.print(right_dist);
+  //Serial.print(" cm | ");
+  
+  // Debug line that overrides logic - needs removal
+  //Serial.println("Test mode active");
+  dcmotor_drive(&left_motor, 200);
+  dcmotor_drive(&right_motor, 200);
+  delay(100);
+  
+  if (front_dist > WALL_THRESH) {
+    //Serial.println("Path clear! Moving forward.");
+    forward();
+  } 
+  else if (front_dist <= WALL_THRESH && right_dist > WALL_THRESH) {
+    //Serial.println("Obstacle ahead! Turning right.");
+    stopMotors();
+    delay(100);
+    
+    while (front_dist <= WALL_THRESH) {
+      turnRight();
+      delay(200);
+      stopMotors();
+      delay(100);
+      front_dist = sonar_read(&front_sensor);
     }
-
-    integral = 0;
-    return;
+  } 
+  else if (front_dist <= WALL_THRESH && right_dist <= WALL_THRESH) {
+    //Serial.println("Both blocked. Turning LEFT.");
+    stopMotors();
+    delay(100);
+    turnLeft();
+    delay(650);
+    stopMotors();
+    delay(100);
   }
-
-  // 3. Wall Following / Straight
-  int left_spd = BASE_SPD;
-  int right_spd = BASE_SPD;
-
-  if (right_dist <= WALL_THRESH) {
-    // Wall Following
-    int error = TARGET_DIST - right_dist;
-    integral += error;
-
-    // Anti-windup
-    if (integral > 100)
-      integral = 100;
-    if (integral < -100)
-      integral = -100;
-
-    int correction = (int)(KP * error + KI * integral);
-
-    // Steering
-    left_spd = BASE_SPD - correction;
-    right_spd = BASE_SPD + correction;
-  } else {
-    // Open space -> Straight
-    integral = 0;
-  }
-
-  // 4. Drive
-  dcmotor_drive(&left_motor, left_spd);
-  dcmotor_drive(&right_motor, right_spd);
-
-  // Loop pacing
-  delay(10);
+  
+  delay(50);
 }

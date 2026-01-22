@@ -1,51 +1,89 @@
 {
-    "body": {
-        "mass": 350,
-        "width": 10,
-        "length": 12,
-        "color": [
-            200,
-            200,
-            210
-        ]
+  "units": {
+    "length": "cm",
+    "mass": "g",
+    "angle": "deg"
+  },
+  "body": {
+    "width": 12,
+    "length": 10,
+    "mass": 350,
+    "moment_of_inertia": 420,
+    "color": [
+      222,
+      184,
+      135
+    ]
+  },
+  "wheels": {
+    "radius": 3.25,
+    "width": 1.5
+  },
+  "motors": {
+    "driver_type": "L298N",
+    "left": {
+      "x_offset": -2.333,
+      "y_offset": 7,
+      "max_rpm": 180,
+      "efficiency": 1,
+      "pwm_pin": 11,
+      "in1_pin": 13,
+      "in2_pin": 12
     },
-    "wheels": {
-        "left": {
-            "x": 0,
-            "y": -4.5,
-            "radius": 4,
-            "pwm_pin": 5,
-            "dir_pin": 4,
-            "efficiency": 1
-        },
-        "right": {
-            "x": 0,
-            "y": 4.5,
-            "radius": 4,
-            "pwm_pin": 6,
-            "dir_pin": 7,
-            "efficiency": 1
-        }
-    },
-    "sensors": {
-        "front": {
-            "x": 5,
-            "y": 0,
-            "angle": 0,
-            "trig_pin": 9,
-            "echo_pin": 10
-        },
-        "right": {
-            "x": 3,
-            "y": 4,
-            "angle": 90,
-            "trig_pin": 11,
-            "echo_pin": 12
-        }
-    },
-    "caster": {
-        "x": -5,
-        "y": 0,
-        "friction": 0.15
+    "right": {
+      "x_offset": -3.467,
+      "y_offset": -7.067,
+      "max_rpm": 180,
+      "efficiency": 1,
+      "pwm_pin": 10,
+      "in1_pin": 8,
+      "in2_pin": 9
     }
+  },
+  "sensors": {
+    "front": {
+      "type": "ultrasonic",
+      "x_offset": 5.4,
+      "y_offset": 0,
+      "angle": 0,
+      "max_range_cm": 250,
+      "trig_pin": 7,
+      "echo_pin": 6
+    },
+    "right": {
+      "type": "ultrasonic",
+      "x_offset": 5.25,
+      "y_offset": -4.2,
+      "angle": -90,
+      "max_range_cm": 250,
+      "trig_pin": 5,
+      "echo_pin": 4
+    }
+  },
+  "caster": {
+    "x_offset": 7.5,
+    "y_offset": 0,
+    "radius": 2,
+    "friction": 0.1
+  },
+  "arduino": {
+    "x_offset": 2.2,
+    "y_offset": 0,
+    "angle": 90
+  },
+  "driver": {
+    "x_offset": -4,
+    "y_offset": 4.133,
+    "angle": 0
+  },
+  "batteries": [
+    {
+      "type": "li-ion-2s",
+      "x_offset": -3.25,
+      "y_offset": -4.5,
+      "angle": 90,
+      "voltage": 7.4,
+      "capacity_mah": 2200
+    }
+  ]
 }

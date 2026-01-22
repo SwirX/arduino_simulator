@@ -1,0 +1,100 @@
+#include "../hal/arduino_hal.h"
+#include "brain.h"
+#include <stdio.h>
+
+#define LEFT_MOTOR_PWM 5
+#define LEFT_MOTOR_DIR 4
+#define RIGHT_MOTOR_PWM 6
+#define RIGHT_MOTOR_DIR 7
+
+#define FRONT_TRIG 9
+#define FRONT_ECHO 10
+#define RIGHT_TRIG 11
+#define RIGHT_ECHO 12
+
+#define SPEED 150
+#define TURN_SPEED 150
+
+#define FRONT_LIMIT 15  // cm
+#define RIGHT_LIMIT 10  // cm
+
+// ---------- Function to read ultrasonic ----------
+long readUltrasonic(int trigPin, int echoPin) {
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+  
+  long duration = pulseIn(echoPin, HIGH, 30000);
+  if(duration == 0) return 100; // no echo
+  long distance = duration * 0.034 / 2;
+  return distance;
+}
+
+// ---------- Motor functions ----------
+void moveForward() {
+  digitalWrite(LEFT_MOTOR_DIR, HIGH);
+  digitalWrite(RIGHT_MOTOR_DIR, HIGH);
+  analogWrite(LEFT_MOTOR_PWM, SPEED);
+  analogWrite(RIGHT_MOTOR_PWM, SPEED);
+}
+
+void turnLeft() {
+  digitalWrite(LEFT_MOTOR_DIR, LOW);
+  digitalWrite(RIGHT_MOTOR_DIR, HIGH);
+  analogWrite(LEFT_MOTOR_PWM, TURN_SPEED);
+  analogWrite(RIGHT_MOTOR_PWM, TURN_SPEED);
+  delay(600); // adjust for 90° turn
+}
+
+void turnRight() {
+  digitalWrite(LEFT_MOTOR_DIR, HIGH);
+  digitalWrite(RIGHT_MOTOR_DIR, LOW);
+  analogWrite(LEFT_MOTOR_PWM, TURN_SPEED);
+  analogWrite(RIGHT_MOTOR_PWM, TURN_SPEED);
+  delay(600); // adjust for 90° turn
+}
+
+void stopMotors() {
+  analogWrite(LEFT_MOTOR_PWM, 0);
+  analogWrite(RIGHT_MOTOR_PWM, 0);
+}
+
+// ---------- Setup ----------
+void setup() {
+  pinMode(LEFT_MOTOR_PWM, OUTPUT);
+  pinMode(LEFT_MOTOR_DIR, OUTPUT);
+  pinMode(RIGHT_MOTOR_PWM, OUTPUT);
+  pinMode(RIGHT_MOTOR_DIR, OUTPUT);
+  
+  pinMode(FRONT_TRIG, OUTPUT);
+  pinMode(FRONT_ECHO, INPUT);
+  pinMode(RIGHT_TRIG, OUTPUT);
+  pinMode(RIGHT_ECHO, INPUT);
+
+  // Serial.begin(9600);
+}
+
+// ---------- Loop ----------
+void loop() {
+  long frontDist = readUltrasonic(FRONT_TRIG, FRONT_ECHO);
+  long rightDist = readUltrasonic(RIGHT_TRIG, RIGHT_ECHO);
+
+  printf("Front: %ld cm, Right: %ld cm\n", frontDist, rightDist);
+
+  if(frontDist < FRONT_LIMIT && rightDist < RIGHT_LIMIT) {
+    // front and right blocked → turn left
+    turnLeft();
+  } 
+  else if(frontDist < FRONT_LIMIT && rightDist >= RIGHT_LIMIT) {
+    // front blocked but right free → turn right
+    turnRight();
+  } 
+  else {
+    // otherwise → move forward
+    moveForward();
+  }
+  
+  delay(50); // short delay for sensor update
+}

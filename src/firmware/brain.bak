@@ -1,0 +1,239 @@
+#include "brain.h"
+#include "../hal/arduino_hal.h"
+#include <stdint.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+
+/* ===================== HARDWARE ===================== */
+
+typedef struct {
+    int pwm_pin;
+    int dir_pin;
+} DCMotor;
+
+typedef struct {
+    int trig_pin;
+    int echo_pin;
+} Sonar;
+
+/* ===================== MOTOR ===================== */
+
+void dcmotor_init(DCMotor *m, int pwm_pin, int dir_pin) {
+    m->pwm_pin = pwm_pin;
+    m->dir_pin = dir_pin;
+    pinMode(m->pwm_pin, OUTPUT);
+    pinMode(m->dir_pin, OUTPUT);
+}
+
+void dcmotor_drive(DCMotor *m, int speed) {
+    speed = constrain(speed, -255, 255);
+    if (speed >= 0) {
+        digitalWrite(m->dir_pin, HIGH);
+        analogWrite(m->pwm_pin, speed);
+    } else {
+        digitalWrite(m->dir_pin, LOW);
+        analogWrite(m->pwm_pin, -speed);
+    }
+}
+
+/* ===================== SONAR ===================== */
+
+void sonar_init(Sonar *s, int trig_pin, int echo_pin) {
+    s->trig_pin = trig_pin;
+    s->echo_pin = echo_pin;
+    pinMode(s->trig_pin, OUTPUT);
+    pinMode(s->echo_pin, INPUT);
+}
+
+int32_t sonar_read(Sonar *s) {
+    digitalWrite(s->trig_pin, LOW);
+    delayMicroseconds(2);
+    digitalWrite(s->trig_pin, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(s->trig_pin, LOW);
+
+    uint32_t duration = pulseIn(s->echo_pin, HIGH, 30000);
+    if (duration == 0) return 400;
+    return (int32_t)(duration / 58);
+}
+
+/* ===================== ROBOT ===================== */
+
+DCMotor left_motor, right_motor;
+Sonar front_sensor, right_sensor;
+
+typedef enum {
+    STATE_FOLLOW,
+    STATE_TURN_LEFT,
+    STATE_TURN_RIGHT,
+    STATE_CHECK_LEFT
+} RobotState;
+
+RobotState currentState = STATE_FOLLOW;
+
+/* ===================== TUNING ===================== */
+
+#define BASE_SPD 90
+#define TURN_SPD 120
+
+#define FRONT_THRESH 7
+#define RIGHT_OPEN_THRESH 18
+
+#define KP 10.0
+#define KI 0.08
+
+#define TURN_LEFT_TIME 650
+#define TURN_RIGHT_TIME 650
+
+/* ===================== WALL CALIB ===================== */
+
+int wall_min = 0;
+int wall_max = 0;
+int wall_target = 0;
+
+float integral = 0;
+uint32_t stateStartTime;
+uint32_t turnStartTime;
+
+/* ===================== HELPERS ===================== */
+
+void stopMotors() {
+    dcmotor_drive(&left_motor, 0);
+    dcmotor_drive(&right_motor, 0);
+}
+
+void changeState(RobotState s) {
+    currentState = s;
+    stateStartTime = millis();
+}
+
+void forward() {
+    dcmotor_drive(&left_motor, BASE_SPD);
+    dcmotor_drive(&right_motor, BASE_SPD);
+}
+
+void backward() {
+    dcmotor_drive(&left_motor, -BASE_SPD);
+    dcmotor_drive(&right_motor, -BASE_SPD);
+}
+
+void turnLeft() {
+    dcmotor_drive(&left_motor, TURN_SPD);
+    dcmotor_drive(&right_motor, -TURN_SPD);
+}
+
+void turnRight() {
+    dcmotor_drive(&left_motor, -TURN_SPD);
+    dcmotor_drive(&right_motor, TURN_SPD);
+}
+
+/* ===================== SETUP ===================== */
+
+void setup(void) {
+    dcmotor_init(&left_motor, 5, 4);
+    dcmotor_init(&right_motor, 6, 7);
+
+    sonar_init(&front_sensor, 9, 10);
+    sonar_init(&right_sensor, 11, 12);
+}
+
+/* ===================== LOOP ===================== */
+int state = 0;
+void loop(void) {
+
+    int32_t front_dist = round(sonar_read(&front_sensor));
+    int32_t right_dist = round(sonar_read(&right_sensor));
+    
+    printf("Front: %d, Right: %d\n", front_dist, right_dist);
+    switch (state) {
+        case 0:
+        printf("moving forward\n");
+        forward();
+        break;
+        case 1:
+        printf("stopping forward\n");
+        stopMotors();
+        break;
+        case 2:
+        printf("turning left\n");
+        turnLeft();
+        break;
+        case 3:
+        printf("stopping left\n");
+        stopMotors();
+        break;
+        case 4:
+        printf("turning right\n");
+        turnRight();
+        break;
+        case 5:
+        printf("stopping right\n");
+        stopMotors();
+        break;
+        case 6:
+        printf("moving backward\n");
+        backward();
+        break;
+        case 7:
+        printf("stopping backward\n");
+        stopMotors();
+        break;
+    }
+    state = (state + 1) % 8;
+    
+    if (state == 0 || state == 6) delay(1000);
+    else delay(250);
+
+    // if (front_dist > FRONT_THRESH) {
+    //   forward();
+
+    // } else if (front_dist < FRONT_THRESH && right_dist > FRONT_THRESH) {
+    //   printf("Checking the right sensor");
+    //   stopMotors();
+    //   printf("Obstacle detected! Front distance: %d cm\n", front_dist);
+    //   int best = front_dist;
+    //   while (front_dist > best) {
+    //     front_dist = round(sonar_read(&front_sensor));
+    //       best = front_dist;
+    //       turnLeft()st > FRONT_THRESH) {
+    //   forward();
+
+    // } else if (front_dist < FRONT_THRESH && right_dist > FRONT_THRESH) {
+    //   printf("Checking the right sensor");
+    //   stopMotors();
+    //   printf("Obstacle detected! Front distance: %d cm\n", front_dist);
+    //   int best = front_dist;
+    //   while (front_dist > best) {
+    //     front_dist = round(sonar_read(&front_sensor));
+    //       best = front_dist;
+    //       turnLeft();
+    //       delay(10);
+    //     }
+    //     // counteract the last turn
+    //     turnRight();
+    //     delay(10);
+    //     printf("Path cleared! Resuming forward movement.\n");
+    //   } else {
+    //   printf("turning left and checking");
+    //   stopMotors();
+    //   turnRight();
+    //   printf("Path cleared! Resuming forward movement.\n");
+    // }
+
+    // delay(10);;
+    //       delay(10);
+    //     }
+    //     // counteract the last turn
+    //     turnRight();
+    //     delay(10);
+    //     printf("Path cleared! Resuming forward movement.\n");
+    //   } else {
+    //   printf("turning left and checking");
+    //   stopMotors();
+    //   turnRight();
+    //   printf("Path cleared! Resuming forward movement.\n");
+    // }
+
+    // delay(10);
+}

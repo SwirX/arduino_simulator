@@ -1,6 +1,8 @@
 #include "maze.h"
+#include "../utils/json_utils.h"
 #include "config.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -137,9 +139,96 @@ void maze_generate_random(Maze *maze, unsigned int seed) {
 }
 
 void maze_load_custom(Maze *maze, const char *json_path) {
-  // For now, just generate random
-  // TODO: Implement JSON parsing with cJSON
-  maze_generate_random(maze, 0);
+  char *text = read_file(json_path);
+  if (!text) {
+    printf("Maze config not found: %s, generating random\n", json_path);
+    maze_generate_random(maze, 0);
+    return;
+  }
+
+  JsonNode *root = json_parse(text);
+  free(text);
+
+  if (!root || root->type != JSON_OBJECT) {
+    printf("Invalid maze config format, generating random\n");
+    json_delete(root);
+    maze_generate_random(maze, 0);
+    return;
+  }
+
+  // Parse dimensions
+  int width = (int)json_get_number(json_get_member(root, "width"), maze->width);
+  int height =
+      (int)json_get_number(json_get_member(root, "height"), maze->height);
+  float cell_size = (float)json_get_number(
+      json_get_member(root, "cell_size_cm"), maze->cell_size_cm);
+
+  // Re-initialize maze with new dimensions
+  if (maze->cells)
+    free(maze->cells);
+  if (maze->walls)
+    free(maze->walls);
+
+  maze->width = width;
+  maze->height = height;
+  maze->cell_size_cm = cell_size;
+  maze->wall_thickness_cm = 1.2f;
+  maze->cells = malloc(width * height * sizeof(unsigned char));
+  memset(maze->cells, WALL_ALL, width * height);
+  maze->wall_capacity = 256;
+  maze->walls = malloc(maze->wall_capacity * sizeof(WallSegment));
+  maze->wall_count = 0;
+
+  // Parse start position
+  JsonNode *start_pos = json_get_member(root, "start_pos");
+  if (start_pos) {
+    int start_cell_x = (int)json_get_number(json_get_member(start_pos, "x"), 0);
+    int start_cell_y = (int)json_get_number(json_get_member(start_pos, "y"), 0);
+    maze->start_x = (start_cell_x + 0.5f) * cell_size;
+    maze->start_y = (start_cell_y + 0.5f) * cell_size;
+  } else {
+    maze->start_x = cell_size / 2.0f;
+    maze->start_y = cell_size / 2.0f;
+  }
+  maze->start_angle = 0.0f;
+  maze->exit_x = (width - 0.5f) * cell_size;
+  maze->exit_y = (height - 0.5f) * cell_size;
+  maze->exit_width = cell_size;
+
+  // Parse cells array (hex strings)
+  JsonNode *cells_arr = json_get_member(root, "cells");
+  if (cells_arr && cells_arr->type == JSON_ARRAY) {
+    for (int y = 0; y < cells_arr->array.count && y < height; y++) {
+      JsonNode *row = cells_arr->array.items[y];
+      if (row && row->type == JSON_STRING && row->string) {
+        const char *hex_str = row->string;
+        int len = strlen(hex_str);
+        for (int x = 0; x < len && x < width; x++) {
+          char c = hex_str[x];
+          int val;
+          if (c >= '0' && c <= '9') {
+            val = c - '0';
+          } else if (c >= 'A' && c <= 'F') {
+            val = 10 + (c - 'A');
+          } else if (c >= 'a' && c <= 'f') {
+            val = 10 + (c - 'a');
+          } else {
+            val = WALL_ALL; // Invalid char = all walls
+          }
+          maze->cells[y * width + x] = (unsigned char)val;
+        }
+      }
+    }
+  }
+
+  json_delete(root);
+  maze->mode = MAZE_MODE_CUSTOM;
+
+  // Build wall segments
+  maze_build_walls(maze);
+
+  printf("Loaded maze from %s: %dx%d cells, %.1f cm/cell\n", json_path, width,
+         height, cell_size);
 }
 
 void maze_build_walls(Maze *maze) {

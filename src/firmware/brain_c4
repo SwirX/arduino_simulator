@@ -1,0 +1,136 @@
+#include "brain.h"
+#include "../hal/arduino_hal.h"
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/* ===================== HARDWARE ===================== */
+
+typedef struct {
+  int pwm_pin;
+  int dir_pin;
+} DCMotor;
+
+typedef struct {
+  int trig_pin;
+  int echo_pin;
+} Sonar;
+
+/* ===================== MOTOR ===================== */
+
+void dcmotor_init(DCMotor *m, int pwm_pin, int dir_pin) {
+  m->pwm_pin = pwm_pin;
+  m->dir_pin = dir_pin;
+  pinMode(m->pwm_pin, OUTPUT);
+  pinMode(m->dir_pin, OUTPUT);
+}
+
+void dcmotor_drive(DCMotor *m, int speed) {
+  speed = constrain(speed, -255, 255);
+  if (speed >= 0) {
+    digitalWrite(m->dir_pin, HIGH);
+    analogWrite(m->pwm_pin, speed);
+  } else {
+    digitalWrite(m->dir_pin, LOW);
+    analogWrite(m->pwm_pin, -speed);
+  }
+}
+
+/* ===================== SONAR ===================== */
+
+void sonar_init(Sonar *s, int trig_pin, int echo_pin) {
+  s->trig_pin = trig_pin;
+  s->echo_pin = echo_pin;
+  pinMode(s->trig_pin, OUTPUT);
+  pinMode(s->echo_pin, INPUT);
+}
+
+int32_t sonar_read(Sonar *s) {
+  digitalWrite(s->trig_pin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(s->trig_pin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(s->trig_pin, LOW);
+
+  uint32_t duration = pulseIn(s->echo_pin, HIGH, 30000);
+  if (duration == 0)
+    return 400; // قيمة كبيرة إذا لا يوجد صدى
+  return (int32_t)(duration / 58); // تحويل للمسافة بالسم
+}
+
+/* ===================== ROBOT ===================== */
+
+DCMotor left_motor, right_motor;
+Sonar front_sensor, right_sensor;
+
+#define BASE_SPD 90
+#define TURN_SPD 120
+#define FRONT_THRESH 15
+#define RIGHT_OPEN_THRESH 12
+
+/* ===================== الحركة ===================== */
+
+void stopMotors() {
+  dcmotor_drive(&left_motor, 0);
+  dcmotor_drive(&right_motor, 0);
+}
+
+void forward() {
+  dcmotor_drive(&left_motor, BASE_SPD);
+  dcmotor_drive(&right_motor, BASE_SPD);
+}
+
+void turnLeft() {
+  dcmotor_drive(&left_motor, -TURN_SPD);
+  dcmotor_drive(&right_motor, TURN_SPD);
+  delay(650); // زمن الانعطاف ≈ 90°
+  stopMotors();
+}
+
+void turnRight() {
+  dcmotor_drive(&left_motor, TURN_SPD);
+  dcmotor_drive(&right_motor, -TURN_SPD);
+  delay(650); // زمن الانعطاف ≈ 90°
+  stopMotors();
+}
+
+/* ===================== SETUP ===================== */
+
+void setup(void) {
+  dcmotor_init(&left_motor, 5, 4);
+  dcmotor_init(&right_motor, 6, 7);
+
+  sonar_init(&front_sensor, 9, 10);
+  sonar_init(&right_sensor, 11, 12);
+
+//   Serial.begin(9600);
+}
+
+/* ===================== LOOP ===================== */
+
+void loop(void) {
+  int32_t front_dist = sonar_read(&front_sensor);
+  int32_t right_dist = sonar_read(&right_sensor);
+
+  printf("Front: %d  cm, Right: %d cm\n", front_dist, right_dist);
+
+  // ================= Right-Hand Rule =================
+  if (right_dist > RIGHT_OPEN_THRESH) {
+    // إذا اليمين مفتوح → انعطف يمين
+    printf("Turning Right\n");
+    turnRight();
+  } 
+  else if (front_dist > FRONT_THRESH) {
+    // إذا الأمام مفتوح → تحرك للأمام
+    printf("Moving Forward\n");
+    forward();
+  } 
+  else {
+    // إذا الأمام واليمين مسدود → انعطف يسار
+    printf("Turning Left\n");
+    turnLeft();
+  }
+
+  delay(50); // تحديث سريع للحساسات
+}
